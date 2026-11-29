@@ -204,7 +204,6 @@ def _cmd_install(args):
         # xueqiu: cookie-only, no install step
         # linkedin: manual setup, no auto-install
     }
-    COOKIE_CHANNELS = {"twitter", "xueqiu", "bilibili"}
 
     requested_channels = set()
     if args.channels:
@@ -267,35 +266,6 @@ def _cmd_install(args):
     if requested_channels and dry_run:
         print()
         print(f"[dry-run] Would install optional channels: {', '.join(sorted(requested_channels))}")
-
-    # ── Auto-import cookies (only if cookie-needing channels are requested) ──
-    needs_cookies = bool(requested_channels & COOKIE_CHANNELS)
-    if env == "local" and needs_cookies and not safe_mode and not dry_run:
-        print()
-        print("Importing cookies from browser...")
-        print("  (macOS may ask for your login password to access the Keychain — this is normal,")
-        print("   it only happens once during install. Enter your password or click 'Allow'.)")
-        try:
-            from agent_reach.cookie_extract import configure_from_browser
-            results = configure_from_browser("chrome", config)
-            found = False
-            for platform, success, message in results:
-                if success:
-                    print(f"  ✅ {platform}: {message}")
-                    found = True
-            if not found:
-                results = configure_from_browser("firefox", config)
-                for platform, success, message in results:
-                    if success:
-                        print(f"  ✅ {platform}: {message}")
-                        found = True
-            if not found:
-                print("  -- No cookies found (normal if you haven't logged into these sites)")
-        except Exception:
-            print("  -- Could not read browser cookies (browser might be open or password was denied)")
-    elif env == "local" and needs_cookies and dry_run:
-        print()
-        print("[dry-run] Would try to import cookies from Chrome/Firefox")
 
     # Environment-specific advice
     if env == "server":
@@ -1234,27 +1204,10 @@ def _configure_xhs_cookies(value):
     docker = shutil.which("docker")
     if not docker:
         # No Docker - write to a local file for manual import.
-        # Create with 0o600 atomically so the file is never world-readable
-        # between open() and a follow-up chmod() (same pattern Config.save()
-        # uses in config.py).
-        import stat
+        from agent_reach.private_file import private_writer
         cookie_path = os.path.expanduser("~/.agent-reach/xhs-cookies.json")
-        try:
-            fd = os.open(
-                cookie_path,
-                os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
-                stat.S_IRUSR | stat.S_IWUSR,  # 0o600
-            )
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(cookies_json)
-        except OSError:
-            # Windows / unsupported flags — fall back to plain open + chmod.
-            with open(cookie_path, "w", encoding="utf-8") as f:
-                f.write(cookies_json)
-            try:
-                os.chmod(cookie_path, 0o600)
-            except OSError:
-                pass
+        with private_writer(cookie_path) as stream:
+            stream.write(cookies_json)
         print(f"  Cookies saved to {cookie_path}")
         print("  Docker not found. Copy manually:")
         print(f"  docker cp {cookie_path} xiaohongshu-mcp:/app/data/cookies.json")
@@ -1270,7 +1223,7 @@ def _configure_xhs_cookies(value):
         if not container_name:
             print("[X] xiaohongshu-mcp container is not running.")
             print("   Start it first:")
-            print("   docker run -d --name xiaohongshu-mcp -p 18060:18060 xpzouying/xiaohongshu-mcp")
+            print("   docker run -d --name xiaohongshu-mcp -p 127.0.0.1:18060:18060 xpzouying/xiaohongshu-mcp")
             return
     except Exception as e:
         print(f"[X] Could not check Docker: {e}")

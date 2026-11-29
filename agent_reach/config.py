@@ -11,6 +11,8 @@ from typing import Any, Optional
 
 import yaml
 
+from agent_reach.private_file import private_writer
+
 
 class Config:
     """Manages Agent Reach configuration."""
@@ -36,7 +38,7 @@ class Config:
 
     def _ensure_dir(self):
         """Create config directory if it doesn't exist."""
-        self.config_dir.mkdir(parents=True, exist_ok=True)
+        self.config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     def load(self):
         """Load config from YAML file."""
@@ -49,22 +51,8 @@ class Config:
     def save(self):
         """Save config to YAML file."""
         self._ensure_dir()
-        # Create file with restricted permissions from the start to avoid
-        # a race window where credentials are briefly world-readable.
-        try:
-            import stat
-            fd = os.open(
-                str(self.config_path),
-                os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
-                stat.S_IRUSR | stat.S_IWUSR,  # 0o600
-            )
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                yaml.dump(self.data, f, default_flow_style=False, allow_unicode=True)
-        except OSError:
-            # Fallback for Windows or other edge cases where os.open flags
-            # are not fully supported.
-            with open(self.config_path, "w", encoding="utf-8") as f:
-                yaml.dump(self.data, f, default_flow_style=False, allow_unicode=True)
+        with private_writer(self.config_path) as stream:
+            yaml.safe_dump(self.data, stream, default_flow_style=False, allow_unicode=True)
 
     def get(self, key: str, default: Any = None) -> Any:
         """Get a config value. Also checks environment variables (uppercase)."""
@@ -103,8 +91,8 @@ class Config:
         """Return config as dict (masks sensitive values)."""
         masked = {}
         for k, v in self.data.items():
-            if any(s in k.lower() for s in ("key", "token", "password", "proxy")):
-                masked[k] = f"{str(v)[:8]}..." if v else None
+            if any(s in k.lower() for s in ("key", "token", "password", "proxy", "cookie", "secret", "ct0", "sessdata", "csrf", "session", "credential")):
+                masked[k] = "[redacted]" if v else None
             else:
                 masked[k] = v
         return masked

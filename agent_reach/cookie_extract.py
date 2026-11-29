@@ -12,6 +12,9 @@ import sys
 from typing import Dict, List, Optional, Tuple
 
 
+from agent_reach.private_file import private_writer
+
+
 # Platform cookie specs: (platform_name, domain_pattern, needed_cookies)
 PLATFORM_SPECS = [
     {
@@ -148,28 +151,6 @@ def extract_all(browser: str = "chrome") -> Dict[str, dict]:
     return results
 
 
-def _open_owner_only(path: str):
-    """Open *path* for writing, atomically creating it with mode 0o600.
-
-    Mirrors the pattern used by Config.save() in config.py: O_WRONLY|O_CREAT|
-    O_TRUNC + an explicit mode argument so the file is never briefly
-    world-readable between open() and a later os.chmod(). On Windows (or any
-    OS that rejects the open flags) we fall back to a plain open().
-    """
-    import os
-    import stat
-
-    try:
-        fd = os.open(
-            path,
-            os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
-            stat.S_IRUSR | stat.S_IWUSR,  # 0o600
-        )
-        return os.fdopen(fd, "w", encoding="utf-8")
-    except OSError:
-        return open(path, "w", encoding="utf-8")
-
-
 def _sync_xfetch_session(auth_token: str, ct0: str) -> None:
     """Sync Twitter credentials to ~/.config/xfetch/session.json (legacy xreach compat)."""
     import json
@@ -188,7 +169,7 @@ def _sync_xfetch_session(auth_token: str, ct0: str) -> None:
                 session_data = {}
         session_data["authToken"] = auth_token
         session_data["ct0"] = ct0
-        with _open_owner_only(session_path) as sf:
+        with private_writer(session_path) as sf:
             json.dump(session_data, sf, indent=2)
     except Exception:
         # Non-fatal: agent-reach config is the source of truth, xfetch sync is best-effort
@@ -210,7 +191,7 @@ def _sync_bird_env(auth_token: str, ct0: str) -> None:
         bird_dir = os.path.join(os.path.expanduser("~"), ".config", "bird")
         os.makedirs(bird_dir, exist_ok=True)
         env_path = os.path.join(bird_dir, "credentials.env")
-        with _open_owner_only(env_path) as f:
+        with private_writer(env_path) as f:
             f.write(f"AUTH_TOKEN={shlex.quote(auth_token)}\n")
             f.write(f"CT0={shlex.quote(ct0)}\n")
     except Exception:
@@ -246,8 +227,6 @@ def configure_from_browser(browser: str, config) -> List[Tuple[str, bool, str]]:
         if "auth_token" in tc and "ct0" in tc:
             config.set("twitter_auth_token", tc["auth_token"])
             config.set("twitter_ct0", tc["ct0"])
-            # Legacy sync (best-effort)
-            _sync_xfetch_session(tc["auth_token"], tc["ct0"])
             results_list.append(("Twitter/X", True, "auth_token + ct0"))
         else:
             found = ", ".join(tc.keys())
