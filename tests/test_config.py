@@ -71,7 +71,7 @@ class TestConfig:
         tmp_config.set("exa_api_key", "super-secret-key-12345")
         tmp_config.set("normal_setting", "visible")
         masked = tmp_config.to_dict()
-        assert masked["exa_api_key"] == "super-se..."
+        assert masked["exa_api_key"] == "[redacted]"
         assert masked["normal_setting"] == "visible"
 
     def test_save_creates_file_with_restricted_permissions(self, tmp_path):
@@ -86,3 +86,11 @@ class TestConfig:
             # File should be owner-only read/write (0o600)
             assert not (mode & stat.S_IRGRP), "group read should not be set"
             assert not (mode & stat.S_IROTH), "other read should not be set"
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits")
+    def test_save_repairs_existing_permissions(self, tmp_config):
+        tmp_config.config_path.touch(mode=0o644)
+        tmp_config.config_path.chmod(0o644)
+        tmp_config.set("twitter_ct0", "test-value")
+        assert tmp_config.config_path.stat().st_mode & 0o777 == 0o600
+        assert tmp_config.to_dict()["twitter_ct0"] == "[redacted]"

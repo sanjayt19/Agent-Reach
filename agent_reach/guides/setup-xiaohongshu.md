@@ -76,7 +76,7 @@ A: 确保 Python 3.10+ 和 pipx 已安装。运行 `pipx install xiaohongshu-cli
 ```bash
 docker run -d \
   --name xiaohongshu-mcp \
-  -p 18060:18060 \
+  -p 127.0.0.1:18060:18060 \
   xpzouying/xiaohongshu-mcp
 
 mcporter config add xiaohongshu http://localhost:18060/mcp
